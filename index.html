@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>N3GI Ultimate Barcode Generator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+ --bg:#0e1117;--panel:#161b22;--text:#e6edf3;
+}
+body{margin:0;font-family:Arial;background:var(--bg);color:var(--text)}
+.title{text-align:center;font-size:26px;padding:12px;background:#000}
+.wrap{display:grid;grid-template-columns:350px 1fr;gap:10px;padding:10px}
+.panel{background:var(--panel);padding:10px;border-radius:10px}
+input,select,textarea{width:100%;margin-top:6px;padding:6px;background:#000;color:#fff;border:1px solid #333}
+button{margin-top:10px;padding:8px;border:none;border-radius:6px;cursor:pointer}
+.warn{background:#d29922}
+.primary{background:#238636;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.card{background:#000;padding:10px;border-radius:8px;text-align:center;position:relative;cursor:pointer;user-select:none;}
+.card.selected{outline:3px solid #238636}
+.meta{font-size:11px;color:#aaa;margin-top:5px}
+.counts{margin-top:8px;font-size:14px}
+svg{max-width:100%}
+.downloadBtn{margin-top:5px;padding:4px 6px;font-size:12px;background:#238636;color:#fff;border:none;border-radius:4px;cursor:pointer}
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.19.2/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<div class="title">N3GI Ultimate Barcode Generator</div>
+
+<div class="wrap">
+ <div class="panel">
+  <select id="mode">
+   <option value="barcode">Barcode</option>
+   <option value="qr">QR</option>
+   <option value="combo">Both</option>
+  </select>
+
+  <textarea id="data" placeholder="Enter data line by line" style="height:100px;"></textarea>
+  <div class="counts" id="lineCount">Lines: 0</div>
+
+  <input id="prefix" placeholder="Prefix">
+  <div style="display:flex;gap:5px">
+   <input type="number" id="start" value="1">
+   <select id="auto">
+    <option value="on">Auto</option>
+    <option value="off">Manual</option>
+   </select>
+  </div>
+  <input id="suffix" placeholder="Suffix">
+  <select id="type">
+   <option>CODE128</option>
+   <option>CODE39</option>
+   <option>EAN13</option>
+  </select>
+  <select id="pos">
+   <option value="bottom">Bottom</option>
+   <option value="top">Top</option>
+   <option value="hide">Hide</option>
+  </select>
+  <input type="number" id="fontSize" value="14">
+
+  <div style="display:flex;gap:5px">
+   <input type="number" id="bw" value="2">
+   <input type="number" id="bh" value="70">
+  </div>
+  <div style="display:flex;gap:5px">
+   <input type="number" id="rows" value="8">
+   <input type="number" id="cols" value="3">
+  </div>
+  <input type="number" id="perPage" value="24">
+
+  <input type="file" id="excelUpload" accept=".xlsx,.xls">
+  <button class="primary" id="excelDownload">Download Excel</button>
+
+  <button class="warn" id="pdf">Export Ultra HD PDF</button>
+  <button class="primary" id="share">Share Selected</button>
+  <button class="primary" id="zip">Download ZIP</button>
+  <button class="primary" onclick="window.print()">Print</button>
+
+  <div class="counts" id="selectedCount">Selected: 0</div>
+ </div>
+
+ <div class="panel">
+  <div id="grid" class="grid"></div>
+ </div>
+</div>
+
+<script>
+// Helper functions
+const el=id=>document.getElementById(id);
+const inputs=document.querySelectorAll('input,select,textarea');
+
+function getValues(){
+ const lines=el('data').value.split(/\n/).filter(Boolean);
+ let n=+el('start').value||1;
+ return lines.map(v=>{
+  let base=(el('auto').value==='on')?n++:v;
+  return el('prefix').value+base+el('suffix').value;
+ });
+}
+
+function updateCounts(){
+ el('lineCount').textContent='Lines: '+getValues().length;
+ const selected=document.querySelectorAll('.card.selected').length;
+ el('selectedCount').textContent='Selected: '+selected;
+}
+
+function render(){
+ const arr=getValues();
+ el('grid').innerHTML='';
+ const cols=+el('cols').value||3;
+ el('grid').style.gridTemplateColumns=`repeat(${cols},1fr)`;
+
+ arr.forEach((v,i)=>{
+  const card=document.createElement('div');
+  card.className='card';
+
+  if(el('mode').value!=='qr'){
+   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+   svg.setAttribute("width","200"); svg.setAttribute("height","100");
+   JsBarcode(svg,v,{
+     format:el('type').value,
+     displayValue: el('pos').value!=='hide',
+     textPosition: el('pos').value==='top'?'top':'bottom',
+     fontSize:+el('fontSize').value,
+     width:+el('bw').value,
+     height:+el('bh').value
+   });
+   card.appendChild(svg);
+  }
+
+  if(el('mode').value!=='barcode'){
+   const qrDiv=document.createElement('div');
+   qrDiv.innerHTML="";
+   new QRCode(qrDiv,{text:v,width:120,height:120,correctLevel:QRCode.CorrectLevel.H});
+   card.appendChild(qrDiv);
+  }
+
+  const m=document.createElement('div');
+  m.className='meta';
+  m.textContent='#'+(i+1);
+  card.appendChild(m);
+
+  const btn=document.createElement('button');
+  btn.className='downloadBtn';
+  btn.textContent='Download';
+  btn.onclick=()=>{
+   const canvas=document.createElement('canvas');
+   const ctx=canvas.getContext('2d');
+   const scale=8;
+   if(el('mode').value==='barcode' || el('mode').value==='combo'){
+     const svg=card.querySelector('svg');
+     const xml=new XMLSerializer().serializeToString(svg);
+     const img=new Image();
+     img.onload=()=>{
+       canvas.width=img.width*scale;
+       canvas.height=img.height*scale;
+       ctx.scale(scale,scale);
+       ctx.drawImage(img,0,0);
+       const a=document.createElement('a');
+       a.href=canvas.toDataURL("image/png");
+       a.download=v+".png";
+       a.click();
+     };
+     img.src='data:image/svg+xml;base64,'+btoa(xml);
+   } else {
+     const qrImg=card.querySelector('div img');
+     const img=new Image();
+     img.onload=()=>{
+       const size=Math.max(qrImg.naturalWidth, qrImg.naturalHeight);
+       canvas.width=size*scale;
+       canvas.height=size*scale;
+       ctx.fillStyle="#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+       ctx.scale(scale,scale);
+       const offsetX=(size-qrImg.naturalWidth)/2;
+       const offsetY=(size-qrImg.naturalHeight)/2;
+       ctx.drawImage(qrImg, offsetX, offsetY);
+       const a=document.createElement('a');
+       a.href=canvas.toDataURL("image/png");
+       a.download=v+".png";
+       a.click();
+     };
+     img.src=qrImg.src;
+   }
+  };
+  card.appendChild(btn);
+
+  card.onclick=()=>{
+   card.classList.toggle("selected");
+   updateCounts();
+  };
+
+  el('grid').appendChild(card);
+ });
+ updateCounts();
+}
+
+inputs.forEach(i=>i.addEventListener('input',render));
+render();
+
+// Excel Upload
+el('excelUpload').addEventListener('change', (e)=>{
+ const file=e.target.files[0];
+ if(!file) return;
+ const reader=new FileReader();
+ reader.onload=function(evt){
+   const data=new Uint8Array(evt.target.result);
+   const workbook=XLSX.read(data,{type:'array'});
+   const firstSheet=workbook.Sheets[workbook.SheetNames[0]];
+   const rows=XLSX.utils.sheet_to_json(firstSheet,{header:1});
+   el('data').value=rows.map(r=>r[0]).join('\n');
+   render();
+ };
+ reader.readAsArrayBuffer(file);
+});
+
+// Excel Download
+el('excelDownload').onclick=()=>{
+ const arr=getValues();
+ const ws=XLSX.utils.aoa_to_sheet(arr.map(v=>[v]));
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,ws,"Barcodes");
+ XLSX.writeFile(wb,"Barcodes.xlsx");
+};
+
+// Ultra HD PDF
+el('pdf').onclick=async ()=>{
+ const { jsPDF }=window.jspdf;
+ const doc=new jsPDF({unit:'mm',format:'a4'});
+ const arr=getValues();
+ const cols=+el('cols').value||3;
+ const rows=+el('rows').value||8;
+ const perPage=+el('perPage').value||cols*rows;
+ const cellW=190/cols; const cellH=270/rows;
+ let x=10,y=10,count=0;
+ for(let i=0;i<arr.length;i++){
+   const v=arr[i];
+   const canvas=document.createElement('canvas');
+   const ctx=canvas.getContext('2d');
+   if(el('mode').value==='barcode' || el('mode').value==='combo'){
+     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+     JsBarcode(svg,v,{format:el('type').value,displayValue:true,fontSize:+el('fontSize').value,width:+el('bw').value,height:+el('bh').value});
+     const xml=new XMLSerializer().serializeToString(svg);
+     const img=new Image();
+     await new Promise(resolve=>{
+       img.onload=()=>{
+         canvas.width=img.width*8; canvas.height=img.height*8;
+         ctx.scale(8,8); ctx.drawImage(img,0,0);
+         doc.addImage(canvas.toDataURL("image/png"),"PNG",x,y,cellW-5,cellH-5);
+         x+=cellW; count++;
+         if(count%cols===0){x=10;y+=cellH;}
+         if(count===perPage){doc.addPage();x=10;y=10;count=0;}
+         resolve();
+       };
+       img.src='data:image/svg+xml;base64,'+btoa(xml);
+     });
+   }
+   if(el('mode').value==='qr' || el('mode').value==='combo'){
+     const qrDiv=document.createElement('div');
+     new QRCode(qrDiv,{text:v,width:120,height:120,correctLevel:QRCode.CorrectLevel.H});
+     const img=qrDiv.querySelector('img');
+     await new Promise(resolve=>{
+       const qrImg=new Image();
+       qrImg.onload=()=>{
+         canvas.width=img.width*8; canvas.height=img.height*8;
+         ctx.scale(8,8); ctx.drawImage(img,0,0);
+         doc.addImage(canvas.toDataURL("image/png"),"PNG",x,y,cellW-5,cellH-5);
+         x+=cellW; count++;
+         if(count%cols===0){x=10;y+=cellH;}
+         if(count===perPage){doc.addPage();x=10;y=10;count=0;}
+         resolve();
+       };
+       qrImg.src=img.src;
+     });
+   }
+ }
+ doc.save("N3GI_UltraHD.pdf");
+}
+
+// ZIP
+el('zip').onclick=async ()=>{
+ const zip=new JSZip();
+ const arr=getValues();
+ for(let i=0;i<arr.length;i++){
+   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+   JsBarcode(svg,arr[i]);
+   const xml=new XMLSerializer().serializeToString(svg);
+   zip.file("barcode_"+i+".svg",xml);
+ }
+ const blob=await zip.generateAsync({type:"blob"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="barcodes.zip";
+ a.click();
+};
+
+// Mobile Share
+el('share').onclick=()=>{
+ const selected=document.querySelectorAll('.card.selected');
+ if(selected.length===0){alert("Select at least one card!");return;}
+ const promises=[];
+ selected.forEach(card=>{
+   promises.push(new Promise(resolve=>{
+     const canvas=document.createElement('canvas');
+     const ctx=canvas.getContext('2d'); const scale=8;
+     if(card.querySelector('svg')){
+       const svg=card.querySelector('svg');
+       const xml=new XMLSerializer().serializeToString(svg);
+       const img=new Image();
+       img.onload=()=>{
+         canvas.width=img.width*scale;
+         canvas.height=img.height*scale;
+         ctx.scale(scale,scale); ctx.drawImage(img,0,0);
+         resolve(canvas.toDataURL("image/png"));
+       };
+       img.src='data:image/svg+xml;base64,'+btoa(xml);
+     } else {
+       const qrImg=card.querySelector('div img');
+       const img=new Image();
+       img.onload=()=>{
+         const size=Math.max(qrImg.naturalWidth, qrImg.naturalHeight);
+         canvas.width=size*scale;
+         canvas.height=size*scale;
+         ctx.fillStyle="#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+         ctx.scale(scale,scale);
+         const offsetX=(size-qrImg.naturalWidth)/2;
+         const offsetY=(size-qrImg.naturalHeight)/2;
+         ctx.drawImage(qrImg, offsetX, offsetY);
+         resolve(canvas.toDataURL("image/png"));
+       };
+       img.src=qrImg.src;
+     }
+   }));
+ });
+ Promise.all(promises).then(urls=>{
+   if(navigator.share){
+     const files=[];
+     urls.forEach((data,i)=>{
+       fetch(data).then(r=>r.blob()).then(blob=>{
+         files.push(new File([blob],`barcode_${i+1}.png`,{type:'image/png'}));
+         if(files.length===urls.length){
+           navigator.share({files, title:"Barcodes/QRs"}).catch(console.error);
+         }
+       });
+     });
+   } else {
+     alert("Mobile Web Share not supported! Use download button.");
+   }
+ });
+};
+</script>
+</body>
+</html>
